@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Door Face Scanner — Smart Attendance</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="{{ url_for('static', path='style.css') }}" />
+</head>
+<body class="admin-scanner-page">
+  <header class="scanner-topbar">
+    <div class="scanner-brand">
+      <span class="scanner-brand-badge">Admin Only</span>
+      <div>
+        <h1>Door Face Scanner</h1>
+        <p>Live entry verification · {{ admin.name }}</p>
+      </div>
+    </div>
+    <div class="scanner-nav-actions">
+      <a href="/admin/class-cameras" class="scanner-secondary-link">Class Cameras</a>
+      <a href="/admin/face-enrollment" class="scanner-secondary-link">Enroll Face</a>
+      <a href="/logout" class="logout-btn">Logout</a>
+    </div>
+  </header>
+
+  <main class="scanner-layout">
+    <section class="camera-panel" aria-labelledby="cameraTitle">
+      <div class="panel-heading-row">
+        <div>
+          <p class="scanner-kicker">Entrance camera</p>
+          <h2 id="cameraTitle">Live verification</h2>
+        </div>
+        <span class="engine-pill checking" id="enginePill">Checking AI engine…</span>
+      </div>
+
+      <div class="camera-stage" id="cameraStage">
+        <video id="cameraVideo" autoplay muted playsinline aria-label="Live door camera"></video>
+        <canvas id="captureCanvas" hidden></canvas>
+        <div class="camera-reticle" aria-hidden="true">
+          <span class="corner top-left"></span><span class="corner top-right"></span>
+          <span class="corner bottom-left"></span><span class="corner bottom-right"></span>
+        </div>
+        <div class="camera-placeholder" id="cameraPlaceholder">
+          <div class="camera-placeholder-icon" aria-hidden="true">◎</div>
+          <strong>Camera is off</strong>
+          <span>Select a camera and start the secure scanner.</span>
+        </div>
+        <div class="scan-sweep" id="scanSweep" aria-hidden="true"></div>
+      </div>
+
+      <div class="camera-controls">
+        <label class="camera-select-label" for="cameraSelect">
+          Camera
+          <select id="cameraSelect" disabled>
+            <option value="">Camera permission required</option>
+          </select>
+        </label>
+        <div class="camera-button-group">
+          <button type="button" class="scanner-secondary-btn" id="stopCameraBtn" disabled>Stop</button>
+          <button type="button" class="scanner-primary-btn" id="startCameraBtn" disabled>Start Camera</button>
+          <button type="button" class="scanner-primary-btn scan-now-btn" id="scanNowBtn" disabled>Scan Now</button>
+        </div>
+      </div>
+      <p class="camera-privacy-note">Camera frames are analyzed for this check and are not stored. Only the verified entry event is saved.</p>
+    </section>
+
+    <aside class="scanner-status-column" aria-label="Verification result">
+      <section class="verification-card neutral" id="verificationCard">
+        <div class="verification-icon" id="verificationIcon">—</div>
+        <p class="scanner-kicker">Latest check</p>
+        <h2 id="resultTitle">Waiting for scanner</h2>
+        <p id="resultMessage">AI readiness is being checked.</p>
+
+        <dl class="verification-metrics">
+          <div><dt>Liveness</dt><dd id="livenessValue">Pending</dd></div>
+          <div><dt>Face match</dt><dd id="matchValue">Pending</dd></div>
+          <div><dt>Consent</dt><dd id="consentValue">Required</dd></div>
+          <div><dt>Biometric</dt><dd class="always-true">True · Prototype</dd></div>
+        </dl>
+      </section>
+
+      <section class="scanner-policy-card">
+        <h3>Acceptance rules</h3>
+        <ul>
+          <li>Exactly one live face must be visible.</li>
+          <li>Anti-spoofing must classify the camera view as real.</li>
+          <li>The student must have given face consent and completed enrollment.</li>
+          <li>Uncertain matches are rejected for manual review.</li>
+        </ul>
+      </section>
+    </aside>
+  </main>
+
+  <script>
+    const scanToken = {{ scan_token | tojson }};
+    const video = document.getElementById('cameraVideo');
+    const canvas = document.getElementById('captureCanvas');
+    const cameraSelect = document.getElementById('cameraSelect');
+    const startButton = document.getElementById('startCameraBtn');
+    const stopButton = document.getElementById('stopCameraBtn');
+    const scanButton = document.getElementById('scanNowBtn');
+    const placeholder = document.getElementById('cameraPlaceholder');
+    const sweep = document.getElementById('scanSweep');
+    const enginePill = document.getElementById('enginePill');
+    const card = document.getElementById('verificationCard');
+    const icon = document.getElementById('verificationIcon');
+    const title = document.getElementById('resultTitle');
+    const message = document.getElementById('resultMessage');
+    const liveness = document.getElementById('livenessValue');
+    const match = document.getElementById('matchValue');
+    const consent = document.getElementById('consentValue');
+
+    let stream = null;
+    let engineReady = false;
+    let scanInProgress = false;
+
+    function showResult(state, heading, detail, data = {}) {
+      card.className = `verification-card ${state}`;
+      icon.textContent = state === 'accepted' ? '✓' : state === 'rejected' ? '!' : state === 'scanning' ? '◌' : '—';
+      title.textContent = heading;
+      message.textContent = detail;
+      liveness.textContent = data.liveness_score == null ? (state === 'scanning' ? 'Checking…' : 'Pending') : `${Math.round(data.liveness_score * 100)}%`;
+      match.textContent = data.match_score == null ? (state === 'accepted' ? 'Verified' : 'Pending') : `${Math.round(data.match_score * 100)}%`;
+      consent.textContent = state === 'accepted' ? 'Confirmed' : 'Required';
+    }
+
+    async function checkEngine() {
+      try {
+        const response = await fetch('/admin/api/scanner-status', {headers: {'Accept': 'application/json'}});
+        if (response.status === 401) {
+          window.location.assign('/admin/login');
+          return;
+        }
+        const data = await response.json();
+        engineReady = Boolean(data.ready);
+        enginePill.textContent = engineReady ? 'AI Engine Ready' : 'Scanner Not Ready';
+        enginePill.className = `engine-pill ${engineReady ? 'ready' : 'offline'}`;
+        startButton.disabled = !engineReady;
+        if (engineReady) {
+          showResult('neutral', 'Ready to start', 'Start the entrance camera to begin live verification.');
+        } else {
+          showResult('rejected', 'AI setup required', data.message || 'InsightFace or anti-spoofing is unavailable.');
+        }
+      } catch (error) {
+        enginePill.textContent = 'Status Unavailable';
+        enginePill.className = 'engine-pill offline';
+        showResult('rejected', 'Scanner unavailable', 'The scanner status could not be loaded.');
+      }
+    }
+
+    async function listCameras() {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const cameras = devices.filter(device => device.kind === 'videoinput');
+      cameraSelect.replaceChildren();
+      cameras.forEach((camera, index) => {
+        const option = document.createElement('option');
+        option.value = camera.deviceId;
+        option.textContent = camera.label || `Camera ${index + 1}`;
+        cameraSelect.appendChild(option);
+      });
+      cameraSelect.disabled = cameras.length < 2;
+    }
+
+    async function startCamera() {
+      if (!engineReady || !navigator.mediaDevices?.getUserMedia) return;
+      stopCamera();
+      try {
+        const deviceId = cameraSelect.value;
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: deviceId ? {deviceId: {exact: deviceId}, width: {ideal: 1280}, height: {ideal: 720}} : {facingMode: 'user', width: {ideal: 1280}, height: {ideal: 720}},
+          audio: false
+        });
+        video.srcObject = stream;
+        await video.play();
+        placeholder.hidden = true;
+        startButton.disabled = true;
+        stopButton.disabled = false;
+        scanButton.disabled = false;
+        await listCameras();
+        showResult('neutral', 'Camera active', 'Position one face inside the frame and look directly at the camera.');
+      } catch (error) {
+        showResult('rejected', 'Camera permission needed', 'Allow camera access in the browser, then try again.');
+      }
+    }
+
+    function stopCamera() {
+      if (stream) stream.getTracks().forEach(track => track.stop());
+      stream = null;
+      video.srcObject = null;
+      placeholder.hidden = false;
+      stopButton.disabled = true;
+      scanButton.disabled = true;
+      startButton.disabled = !engineReady;
+      sweep.classList.remove('active');
+    }
+
+    async function scanFrame() {
+      if (!stream || scanInProgress || video.readyState < 2) return;
+      scanInProgress = true;
+      scanButton.disabled = true;
+      sweep.classList.add('active');
+      showResult('scanning', 'Checking live face', 'Running liveness, consent, and identity checks…');
+
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+
+      try {
+        const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.88));
+        if (!blob) throw new Error('Frame capture failed');
+        const formData = new FormData();
+        formData.append('frame', blob, 'door-camera.jpg');
+        const response = await fetch('/admin/api/scan', {
+          method: 'POST',
+          headers: {'X-Scan-Token': scanToken},
+          body: formData
+        });
+        if (response.status === 401 || response.status === 403) {
+          window.location.assign('/admin/login');
+          return;
+        }
+        const data = await response.json();
+        if (response.ok && data.accepted) {
+          const duplicateText = data.duplicate ? ' Entry was already logged moments ago.' : '';
+          showResult('accepted', `Welcome, ${data.student.name}`, `${data.message}${duplicateText}`, data);
+        } else {
+          showResult('rejected', 'Entry not accepted', data.message || data.detail || 'Verification failed.', data);
+        }
+      } catch (error) {
+        showResult('rejected', 'Connection error', 'The camera frame could not reach the scanner service.');
+      } finally {
+        scanInProgress = false;
+        scanButton.disabled = !stream;
+        sweep.classList.remove('active');
+      }
+    }
+
+    startButton.addEventListener('click', startCamera);
+    stopButton.addEventListener('click', stopCamera);
+    scanButton.addEventListener('click', scanFrame);
+    cameraSelect.addEventListener('change', startCamera);
+    window.addEventListener('beforeunload', stopCamera);
+    checkEngine();
+  </script>
+</body>
+</html>

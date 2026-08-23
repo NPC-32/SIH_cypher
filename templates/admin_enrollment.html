@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Face Enrollment — Smart Attendance</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="{{ url_for('static', path='style.css') }}" />
+</head>
+<body class="admin-scanner-page">
+  <header class="scanner-topbar">
+    <div class="scanner-brand">
+      <span class="scanner-brand-badge">Admin Only</span>
+      <div>
+        <h1>Student Face Enrollment</h1>
+        <p>Consent-based InsightFace registration</p>
+      </div>
+    </div>
+    <div class="scanner-nav-actions">
+      <a href="/admin/class-cameras" class="scanner-secondary-link">Class Cameras</a>
+      <a href="/admin/door-scanner" class="scanner-secondary-link">Door Scanner</a>
+      <a href="/logout" class="logout-btn">Logout</a>
+    </div>
+  </header>
+
+  <main class="enrollment-layout">
+    <section class="camera-panel">
+      <div class="panel-heading-row">
+        <div>
+          <p class="scanner-kicker">Live enrollment camera</p>
+          <h2>Capture one clear face</h2>
+        </div>
+        <span class="engine-pill checking" id="enginePill">Checking AI engine…</span>
+      </div>
+
+      <div class="camera-stage enrollment-camera-stage">
+        <video id="cameraVideo" autoplay muted playsinline aria-label="Live enrollment camera"></video>
+        <canvas id="captureCanvas" hidden></canvas>
+        <div class="camera-reticle" aria-hidden="true">
+          <span class="corner top-left"></span><span class="corner top-right"></span>
+          <span class="corner bottom-left"></span><span class="corner bottom-right"></span>
+        </div>
+        <div class="camera-placeholder" id="cameraPlaceholder">
+          <div class="camera-placeholder-icon" aria-hidden="true">◎</div>
+          <strong>Camera is off</strong>
+          <span>Start the camera when the selected student is ready.</span>
+        </div>
+        <div class="scan-sweep" id="scanSweep" aria-hidden="true"></div>
+      </div>
+
+      <div class="camera-controls">
+        <label class="camera-select-label" for="cameraSelect">
+          Camera
+          <select id="cameraSelect" disabled><option value="">Camera permission required</option></select>
+        </label>
+        <div class="camera-button-group">
+          <button type="button" class="scanner-secondary-btn" id="stopCameraBtn" disabled>Stop</button>
+          <button type="button" class="scanner-primary-btn" id="startCameraBtn" disabled>Start Camera</button>
+        </div>
+      </div>
+    </section>
+
+    <aside class="enrollment-form-card">
+      <p class="scanner-kicker">Enrollment record</p>
+      <h2>Select the student</h2>
+      <p class="enrollment-intro">Choose the matching MongoDB student record. The student must be present and agree before capture.</p>
+
+      <label class="enrollment-label" for="studentSelect">
+        Student
+        <select id="studentSelect" disabled><option value="">Loading students…</option></select>
+      </label>
+
+      <div class="selected-student-card" id="selectedStudentCard" hidden>
+        <strong id="selectedStudentName"></strong>
+        <span id="selectedStudentMeta"></span>
+        <span id="selectedEnrollmentState"></span>
+      </div>
+
+      <label class="consent-confirmation" for="consentCheckbox">
+        <input id="consentCheckbox" type="checkbox" />
+        <span>The selected student is present and has explicitly agreed to face enrollment.</span>
+      </label>
+
+      <div class="enrollment-privacy-box">
+        <strong>Privacy protection</strong>
+        <span>The captured JPG is not saved. MongoDB receives only the InsightFace embedding, consent record, model name, and enrollment time.</span>
+      </div>
+
+      <button type="button" class="scanner-primary-btn enrollment-submit-btn" id="enrollButton" disabled>Capture & Enroll Face</button>
+      <div class="enrollment-result neutral" id="enrollmentResult" role="status">Select a student, start the camera, and confirm consent.</div>
+    </aside>
+  </main>
+
+  <script>
+    const scanToken = {{ scan_token | tojson }};
+    const video = document.getElementById('cameraVideo');
+    const canvas = document.getElementById('captureCanvas');
+    const cameraSelect = document.getElementById('cameraSelect');
+    const startButton = document.getElementById('startCameraBtn');
+    const stopButton = document.getElementById('stopCameraBtn');
+    const enrollButton = document.getElementById('enrollButton');
+    const studentSelect = document.getElementById('studentSelect');
+    const consentCheckbox = document.getElementById('consentCheckbox');
+    const placeholder = document.getElementById('cameraPlaceholder');
+    const sweep = document.getElementById('scanSweep');
+    const enginePill = document.getElementById('enginePill');
+    const result = document.getElementById('enrollmentResult');
+    const selectedCard = document.getElementById('selectedStudentCard');
+    let stream = null;
+    let engineReady = false;
+    let students = [];
+    let busy = false;
+
+    function updateEnrollButton() {
+      enrollButton.disabled = !engineReady || !stream || !studentSelect.value || !consentCheckbox.checked || busy;
+    }
+
+    function showResult(state, text) {
+      result.className = `enrollment-result ${state}`;
+      result.textContent = text;
+    }
+
+    async function initializePage() {
+      try {
+        const [statusResponse, studentsResponse] = await Promise.all([
+          fetch('/admin/api/scanner-status'),
+          fetch('/admin/api/enrollment-students')
+        ]);
+        if (statusResponse.status === 401 || studentsResponse.status === 401) {
+          window.location.assign('/admin/login');
+          return;
+        }
+        const status = await statusResponse.json();
+        const studentData = await studentsResponse.json();
+        engineReady = Boolean(status.ready);
+        enginePill.textContent = engineReady ? 'GPU AI Ready' : 'Scanner Not Ready';
+        enginePill.className = `engine-pill ${engineReady ? 'ready' : 'offline'}`;
+        startButton.disabled = !engineReady;
+        students = studentData.students || [];
+        studentSelect.replaceChildren(new Option('Select a student', ''));
+        students.forEach(student => {
+          const suffix = student.enrolled ? ' · Already enrolled' : '';
+          studentSelect.add(new Option(`${student.name} — ${student.id}${suffix}`, student.id));
+        });
+        studentSelect.disabled = students.length === 0;
+        if (!engineReady) showResult('error', status.message || 'The AI engine is unavailable.');
+        else if (!students.length) showResult('error', 'No active students were found in student.ai-ds.');
+      } catch (error) {
+        showResult('error', 'Enrollment data could not be loaded.');
+      }
+      updateEnrollButton();
+    }
+
+    function showSelectedStudent() {
+      const student = students.find(item => item.id === studentSelect.value);
+      selectedCard.hidden = !student;
+      if (student) {
+        document.getElementById('selectedStudentName').textContent = student.name;
+        document.getElementById('selectedStudentMeta').textContent = [student.email, student.department, student.batch].filter(Boolean).join(' · ');
+        document.getElementById('selectedEnrollmentState').textContent = student.enrolled ? 'Existing enrollment will be replaced.' : 'Not enrolled yet.';
+      }
+      consentCheckbox.checked = false;
+      updateEnrollButton();
+    }
+
+    async function listCameras() {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const cameras = devices.filter(device => device.kind === 'videoinput');
+      cameraSelect.replaceChildren();
+      cameras.forEach((camera, index) => cameraSelect.add(new Option(camera.label || `Camera ${index + 1}`, camera.deviceId)));
+      cameraSelect.disabled = cameras.length < 2;
+    }
+
+    async function startCamera() {
+      if (!engineReady || !navigator.mediaDevices?.getUserMedia) return;
+      stopCamera();
+      try {
+        const deviceId = cameraSelect.value;
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: deviceId ? {deviceId: {exact: deviceId}, width: {ideal: 1280}, height: {ideal: 720}} : {facingMode: 'user', width: {ideal: 1280}, height: {ideal: 720}},
+          audio: false
+        });
+        video.srcObject = stream;
+        await video.play();
+        placeholder.hidden = true;
+        startButton.disabled = true;
+        stopButton.disabled = false;
+        await listCameras();
+        showResult('neutral', 'Camera ready. Look directly at the camera and keep one face in frame.');
+      } catch (error) {
+        showResult('error', 'Allow camera permission and select a direct physical camera.');
+      }
+      updateEnrollButton();
+    }
+
+    function stopCamera() {
+      if (stream) stream.getTracks().forEach(track => track.stop());
+      stream = null;
+      video.srcObject = null;
+      placeholder.hidden = false;
+      stopButton.disabled = true;
+      startButton.disabled = !engineReady;
+      updateEnrollButton();
+    }
+
+    async function enrollFace() {
+      if (enrollButton.disabled || busy) return;
+      busy = true;
+      updateEnrollButton();
+      sweep.classList.add('active');
+      showResult('working', 'Checking liveness and generating the InsightFace embedding…');
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+
+      try {
+        const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.9));
+        const data = new FormData();
+        data.append('frame', blob, 'face-enrollment.jpg');
+        const params = new URLSearchParams({student_id: studentSelect.value, consent_confirmed: 'true'});
+        const response = await fetch(`/admin/api/enroll-face?${params}`, {
+          method: 'POST',
+          headers: {'X-Scan-Token': scanToken},
+          body: data
+        });
+        const payload = await response.json();
+        if (response.ok && payload.enrolled) {
+          showResult('success', `${payload.student.name} enrolled successfully. Raw image stored: No.`);
+          const student = students.find(item => item.id === studentSelect.value);
+          if (student) { student.enrolled = true; student.face_consent = true; }
+          document.getElementById('selectedEnrollmentState').textContent = 'Face consent confirmed and enrollment complete.';
+        } else {
+          showResult('error', payload.message || payload.detail || 'Enrollment failed.');
+        }
+      } catch (error) {
+        showResult('error', 'The enrollment request could not reach the server.');
+      } finally {
+        busy = false;
+        sweep.classList.remove('active');
+        updateEnrollButton();
+      }
+    }
+
+    studentSelect.addEventListener('change', showSelectedStudent);
+    consentCheckbox.addEventListener('change', updateEnrollButton);
+    startButton.addEventListener('click', startCamera);
+    stopButton.addEventListener('click', stopCamera);
+    cameraSelect.addEventListener('change', startCamera);
+    enrollButton.addEventListener('click', enrollFace);
+    window.addEventListener('beforeunload', stopCamera);
+    initializePage();
+  </script>
+</body>
+</html>

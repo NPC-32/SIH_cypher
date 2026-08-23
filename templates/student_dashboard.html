@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Student Dashboard - Smart Attendance</title>
+    <link rel="stylesheet" href="/static/style.css">
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+</head>
+<body class="dashboard-body">
+
+    <!-- Matching Top Navigation Header -->
+    <header class="top-nav">
+        <div class="nav-left">
+            <div class="logo-badge" style="background: rgba(16, 185, 129, 0.15); color: #10b981;">Student Portal</div>
+            <h2>Student Dashboard</h2>
+        </div>
+
+        <div class="teacher-profile-card">
+            <div class="avatar-circle" style="background-color: #10b981;">{{ student.name[0] }}</div>
+            <div class="profile-details">
+                <span class="teacher-name">{{ student.name }}</span>
+                <span class="teacher-meta">ID: <strong>{{ student.id }}</strong> | {{ student.email }}</span>
+            </div>
+            <a href="/logout" class="logout-btn">Logout</a>
+        </div>
+    </header>
+
+    <!-- Main Body Container -->
+    <main class="dashboard-content">
+        
+        <!-- Summary Stats Cards -->
+        <div class="student-stats-grid">
+            <div class="stat-card">
+                <span class="stat-label">Overall Attendance</span>
+                <h3 class="stat-value" id="attendance-percentage" style="color: #10b981;">0%</h3>
+                <span class="stat-sub" id="attendance-standing">Target: 75%</span>
+            </div>
+            <div class="stat-card">
+                <span class="stat-label">Present Days</span>
+                <h3 class="stat-value" id="total-present">0</h3>
+                <span class="stat-sub">Full period attendance</span>
+            </div>
+            <div class="stat-card">
+                <span class="stat-label">Absent Days</span>
+                <h3 class="stat-value" id="total-absent" style="color: #ef4444;">0</h3>
+                <span class="stat-sub">Unexcused / Missed</span>
+            </div>
+            <div class="stat-card">
+                <span class="stat-label">Defaulter Incidents</span>
+                <h3 class="stat-value" id="total-defaulter" style="color: #f59e0b;">0</h3>
+                <span class="stat-sub">Partial / Early leave</span>
+            </div>
+        </div>
+
+        <!-- Calendar + Detailed Log Two-Column Layout -->
+        <div class="calendar-layout-grid">
+            
+            <!-- Calendar Card -->
+            <div class="dashboard-panel calendar-panel">
+                <div class="calendar-header">
+                    <h3 id="month-title">August 2026</h3>
+                    <div class="calendar-legend">
+                        <div class="legend-item"><span class="legend-dot dot-present"></span> Present</div>
+                        <div class="legend-item"><span class="legend-dot dot-defaulter"></span> Defaulter</div>
+                        <div class="legend-item"><span class="legend-dot dot-absent"></span> Absent</div>
+                    </div>
+                </div>
+
+                <!-- Calendar Week Days Header -->
+                <div class="calendar-weekdays">
+                    <div>Sun</div>
+                    <div>Mon</div>
+                    <div>Tue</div>
+                    <div>Wed</div>
+                    <div>Thu</div>
+                    <div>Fri</div>
+                    <div>Sat</div>
+                </div>
+
+                <!-- Calendar Days Grid -->
+                <div class="calendar-days" id="calendar-grid">
+                    <!-- Populated dynamically via JavaScript -->
+                </div>
+            </div>
+
+            <!-- Single Day Details Breakdown Card -->
+            <div class="dashboard-panel details-panel">
+                <h3 class="section-title" id="selected-date-heading">Day Overview (Aug 21, 2026)</h3>
+                
+                <div id="day-status-card" class="day-status-box status-present-box">
+                    <span class="day-status-badge" id="day-status-badge">PRESENT</span>
+                    <p id="day-status-desc" class="day-status-desc">All scheduled lectures attended on time.</p>
+                </div>
+
+                <h4 style="font-size: 14px; color: #94a3b8; margin: 18px 0 10px 0;">Lecture Check-ins</h4>
+                <div class="timeline-container" id="timeline-list">
+                    <!-- Populated by JS -->
+                </div>
+            </div>
+
+        </div>
+
+    </main>
+
+    <script>
+        const calendarYear = 2026;
+        const calendarMonth = 8;
+        let attendanceLogs = {};
+
+        async function initStudentCalendar() {
+            const monthIndex = calendarMonth - 1;
+            document.getElementById("month-title").innerText = new Intl.DateTimeFormat("en", {
+                month: "long",
+                year: "numeric"
+            }).format(new Date(calendarYear, monthIndex, 1));
+
+            try {
+                const res = await fetch(`/student/api/monthly-logs?month=${calendarMonth}&year=${calendarYear}`);
+                if (res.status === 401) {
+                    window.location.href = "/login?role=student";
+                    return;
+                }
+                if (!res.ok) throw new Error("Attendance records could not be loaded.");
+
+                const data = await res.json();
+                attendanceLogs = data.logs || {};
+                updateSummary();
+                renderCalendar(calendarYear, monthIndex);
+
+                const recordedDates = Object.keys(attendanceLogs).sort();
+                showDayDetails(recordedDates.at(-1) || `${calendarYear}-08-01`);
+            } catch (error) {
+                attendanceLogs = {};
+                updateSummary();
+                renderCalendar(calendarYear, monthIndex);
+                showCalendarError(error.message);
+            }
+        }
+
+        function updateSummary() {
+            const records = Object.values(attendanceLogs);
+            const present = records.filter(log => log.status === "present").length;
+            const absent = records.filter(log => log.status === "absent").length;
+            const defaulter = records.filter(log => log.status === "defaulter").length;
+            const percentage = records.length ? (present / records.length) * 100 : 0;
+
+            document.getElementById("total-present").innerText = present;
+            document.getElementById("total-absent").innerText = absent;
+            document.getElementById("total-defaulter").innerText = defaulter;
+            document.getElementById("attendance-percentage").innerText = `${percentage.toFixed(1)}%`;
+            document.getElementById("attendance-standing").innerText = percentage >= 75
+                ? "Good standing (Target: 75%)"
+                : "Below required attendance (Target: 75%)";
+        }
+
+        function renderCalendar(year, monthIndex) {
+            const grid = document.getElementById("calendar-grid");
+            grid.innerHTML = "";
+            const firstDay = new Date(year, monthIndex, 1).getDay();
+            const totalDays = new Date(year, monthIndex + 1, 0).getDate();
+            const monthNumber = String(monthIndex + 1).padStart(2, "0");
+
+            for (let i = 0; i < firstDay; i++) {
+                const emptyCell = document.createElement("div");
+                emptyCell.className = "calendar-day empty";
+                grid.appendChild(emptyCell);
+            }
+
+            for (let day = 1; day <= totalDays; day++) {
+                const dateKey = `${year}-${monthNumber}-${String(day).padStart(2, "0")}`;
+                const cell = document.createElement("button");
+                cell.type = "button";
+                cell.className = "calendar-day";
+                cell.innerText = day;
+                cell.setAttribute("aria-label", `${dateKey}: ${attendanceLogs[dateKey]?.status || "no record"}`);
+                cell.onclick = () => selectDate(dateKey, cell);
+
+                const status = attendanceLogs[dateKey]?.status;
+                if (status === "present") cell.classList.add("day-present");
+                else if (status === "absent") cell.classList.add("day-absent");
+                else if (status === "defaulter") cell.classList.add("day-defaulter");
+                else cell.classList.add("day-holiday");
+
+                grid.appendChild(cell);
+            }
+        }
+
+        function selectDate(dateKey, cellElement) {
+            document.querySelectorAll(".calendar-day").forEach(cell => cell.classList.remove("selected-day"));
+            cellElement.classList.add("selected-day");
+            showDayDetails(dateKey);
+        }
+
+        function showDayDetails(dateKey) {
+            const readableDate = new Intl.DateTimeFormat("en", {
+                day: "numeric",
+                month: "short",
+                year: "numeric",
+                timeZone: "UTC"
+            }).format(new Date(`${dateKey}T00:00:00Z`));
+            document.getElementById("selected-date-heading").innerText = `Day Overview (${readableDate})`;
+
+            const log = attendanceLogs[dateKey];
+            const statusBox = document.getElementById("day-status-card");
+            const badge = document.getElementById("day-status-badge");
+            const desc = document.getElementById("day-status-desc");
+            const timeline = document.getElementById("timeline-list");
+            timeline.replaceChildren();
+
+            if (!log) {
+                statusBox.className = "day-status-box status-holiday-box";
+                badge.innerText = "NO RECORD / HOLIDAY";
+                badge.style.color = "#94a3b8";
+                desc.innerText = "No attendance session was recorded for this date.";
+                addTimelineMessage("No lecture timeline recorded.");
+                return;
+            }
+
+            if (log.status === "present") {
+                statusBox.className = "day-status-box status-present-box";
+                badge.innerText = "PRESENT";
+                badge.style.color = "#10b981";
+                desc.innerText = "Attendance was successfully verified.";
+            } else if (log.status === "absent") {
+                statusBox.className = "day-status-box status-absent-box";
+                badge.innerText = "ABSENT";
+                badge.style.color = "#ef4444";
+                desc.innerText = log.reason || "No attendance was recorded for this date.";
+            } else {
+                statusBox.className = "day-status-box status-defaulter-box";
+                badge.innerText = "DEFAULTER";
+                badge.style.color = "#f59e0b";
+                desc.innerText = log.reason || "The teacher marked an attendance irregularity.";
+            }
+
+            if (log.subjects?.length) {
+                log.subjects.forEach(addTimelineItem);
+            } else {
+                addTimelineMessage(log.marked_by ? `Marked by ${log.marked_by}` : "No lecture timeline recorded.");
+            }
+        }
+
+        function addTimelineItem(subject) {
+            const item = document.createElement("div");
+            item.className = "timeline-item";
+
+            const title = document.createElement("div");
+            title.className = "timeline-title";
+            title.textContent = subject.name || "Class session";
+
+            const meta = document.createElement("div");
+            meta.className = "timeline-meta";
+            meta.textContent = `${subject.time || "Time not recorded"} • `;
+
+            const status = document.createElement("span");
+            status.className = `status-pill badge-${subject.status || "defaulter"}`;
+            status.textContent = (subject.status || "defaulter").toUpperCase();
+            meta.appendChild(status);
+            item.append(title, meta);
+            document.getElementById("timeline-list").appendChild(item);
+        }
+
+        function addTimelineMessage(message) {
+            const text = document.createElement("p");
+            text.style.cssText = "font-size: 13px; color: #64748b;";
+            text.textContent = message;
+            document.getElementById("timeline-list").appendChild(text);
+        }
+
+        function showCalendarError(message) {
+            const statusBox = document.getElementById("day-status-card");
+            statusBox.className = "day-status-box status-absent-box";
+            document.getElementById("day-status-badge").innerText = "UNAVAILABLE";
+            document.getElementById("day-status-desc").innerText = message;
+            addTimelineMessage("Please refresh the page or contact support.");
+        }
+
+        initStudentCalendar();
+    </script>
+</body>
+</html>

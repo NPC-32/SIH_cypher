@@ -1,0 +1,5 @@
+# Shared face-recognition dependencies. The bootstrap installs the appropriate
+# ONNX Runtime and PyTorch builds separately for NVIDIA GPU or CPU execution.
+numpy==2.4.6
+opencv-python==4.10.0.84
+insightface==1.0.1

@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Administrator Access — Smart Attendance</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="{{ url_for('static', path='style.css') }}" />
+</head>
+<body class="auth-page admin-auth-page">
+  <img class="bg-photo" src="{{ url_for('static', path='campus.png') }}" alt="Campus backdrop" />
+  <div class="bg-scrim"></div>
+
+  <main class="admin-login-shell">
+    <a class="back-link admin-back-link" href="/">
+      <span aria-hidden="true">←</span>
+      <span>Back to Home</span>
+    </a>
+
+    <section class="admin-login-card" aria-labelledby="adminLoginTitle">
+      <div class="admin-security-mark" aria-hidden="true">
+        <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"></path>
+          <path d="m9 12 2 2 4-4"></path>
+        </svg>
+      </div>
+      <p class="admin-eyebrow">Restricted system area</p>
+      <h1 id="adminLoginTitle">Administrator Access</h1>
+      <p class="admin-login-copy">Sign in with an approved administrator account to operate the door scanner.</p>
+
+      <form action="/admin/login" method="POST" class="auth-form admin-login-form">
+        <div class="form-group">
+          <label for="adminEmail">Admin Email ID</label>
+          <div class="input-wrapper">
+            <input id="adminEmail" name="email" type="email" autocomplete="username" required placeholder="admin@college.edu" value="{{ email | default('') }}" />
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="adminPassword">Password</label>
+          <div class="input-wrapper">
+            <input id="adminPassword" name="password" type="password" autocomplete="current-password" required placeholder="••••••••" />
+          </div>
+        </div>
+
+        {% if error %}
+        <div class="auth-alert error" role="alert"><span>{{ error }}</span></div>
+        {% endif %}
+
+        <button class="submit-btn admin-submit-btn" type="submit">
+          <span>Open Secure Scanner</span>
+          <span aria-hidden="true">→</span>
+        </button>
+      </form>
+      <p class="admin-login-note">Student and faculty accounts cannot access this page.</p>
+    </section>
+  </main>
+</body>
+</html>

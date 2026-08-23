@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Login — Smart Attendance System</title>
+  <meta name="description" content="Secure portal sign-in for Students and Faculty." />
+
+  <!-- Google Fonts (Exact match with landing page) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <!-- Master Stylesheet -->
+  <link rel="stylesheet" href="{{ url_for('static', path='style.css') }}" />
+</head>
+<body class="auth-page">
+  <!-- Shared background photo and scrim -->
+  <img class="bg-photo" src="{{ url_for('static', path='campus.png') }}" alt="Campus backdrop" />
+  <div class="bg-scrim"></div>
+
+  <div class="auth-wrapper">
+    <!-- Top Navigation Bar -->
+    <header class="auth-nav">
+      <a href="/" class="back-link">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="19" y1="12" x2="5" y2="12"></line>
+          <polyline points="12 19 5 12 12 5"></polyline>
+        </svg>
+        <span>Back to Home</span>
+      </a>
+
+      <div class="auth-brand-mini">
+        <span class="auth-brand-title">Smart Attendance</span>
+        <span class="auth-brand-tag">AI Portal</span>
+      </div>
+    </header>
+
+    <!-- Main Auth Card Container -->
+    <div class="auth-container">
+      <!-- Left Brand Showcase Panel -->
+      <aside class="brand-panel">
+        <div class="brand-panel-top">
+          <div class="brand">
+            <p class="brand-name">Smart<br />Attendance</p>
+            <p class="brand-sub">System</p>
+          </div>
+          <div class="brand-badge" id="panelRoleBadge">Student Portal</div>
+        </div>
+
+        <div class="brand-panel-content">
+          <h2 class="panel-headline" id="panelHeadline">Fast, contactless campus sign-in.</h2>
+          <p class="panel-description" id="panelDescription">
+            Log in to verify your attendance logs, trigger AI facial recognition checkpoints, and sync records with your department.
+          </p>
+        </div>
+
+        <div class="brand-panel-footer">
+          <div class="feature-pill">
+            <span class="pill-dot"></span>
+            <span>Face Recognition Liveness Active</span>
+          </div>
+        </div>
+      </aside>
+
+      <!-- Right Interactive Form Section -->
+      <main class="form-panel">
+        <div class="form-header">
+          <h1 class="form-title">Sign In</h1>
+          <p class="form-subtitle">Enter your institutional credentials below.</p>
+        </div>
+
+        <!-- Role Selector Tabs -->
+        <div class="role-tabs" role="tablist" aria-label="Select User Role">
+          <button type="button" class="role-tab active" id="tabStudent" data-role="student" role="tab" aria-selected="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M22 10v6M2 10l10-5 10 5-10 5z"></path>
+              <path d="M6 12v5c3 3 9 3 12 0v-5"></path>
+            </svg>
+            <span>Student</span>
+          </button>
+          <button type="button" class="role-tab" id="tabTeacher" data-role="teacher" role="tab" aria-selected="false">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path>
+              <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path>
+            </svg>
+            <span>Faculty</span>
+          </button>
+        </div>
+
+        <!-- Login Form -->
+        <form action="/login" method="POST" class="auth-form" id="loginForm">
+          <!-- Hidden input synced with current tab -->
+          <input type="hidden" name="role" id="roleInput" value="{{ role }}" />
+
+          <div class="form-group">
+            <label for="email">College Email ID</label>
+            <div class="input-wrapper">
+              <svg class="input-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="4" width="18" height="16" rx="2"></rect>
+                <line x1="7" y1="8" x2="17" y2="8"></line>
+                <line x1="7" y1="12" x2="13" y2="12"></line>
+              </svg>
+              <input 
+                type="email" 
+                id="email" 
+                name="email" 
+                required 
+                autocomplete="username" 
+                placeholder="e.g. student@college.edu"
+                value="{{ email | default('') }}"
+              />
+            </div>
+          </div>
+
+          <div class="form-group">
+            <div class="form-label-row">
+              <label for="password">Password</label>
+              <a href="/#officials" class="form-link">Forgot password?</a>
+            </div>
+            <div class="input-wrapper">
+              <svg class="input-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+                <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+              </svg>
+              <input 
+                type="password" 
+                id="password" 
+                name="password" 
+                required 
+                autocomplete="current-password" 
+                placeholder="••••••••••••" 
+              />
+            </div>
+          </div>
+
+          <!-- Flash Message Placeholder (Jinja2) -->
+          {% if error %}
+          <div class="auth-alert error">
+            <span>{{ error }}</span>
+          </div>
+          {% endif %}
+
+          <button type="submit" class="submit-btn" id="submitBtn">
+            <span>Sign In to Student Portal</span>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="5" y1="12" x2="19" y2="12"></line>
+              <polyline points="12 5 19 12 12 19"></polyline>
+            </svg>
+          </button>
+        </form>
+
+        <div class="form-footer">
+          <p>Need access or enrollment? <a href="/#officials" class="accent-link">Contact Attendance Cell</a></p>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <script>
+    // Tab switching and URL query param synchronization (?role=student or ?role=teacher)
+    const tabStudent = document.getElementById('tabStudent');
+    const tabTeacher = document.getElementById('tabTeacher');
+    const roleInput = document.getElementById('roleInput');
+    const inputEmail = document.getElementById('email');
+    const panelRoleBadge = document.getElementById('panelRoleBadge');
+    const panelHeadline = document.getElementById('panelHeadline');
+    const panelDescription = document.getElementById('panelDescription');
+    const submitBtn = document.getElementById('submitBtn');
+
+    function setRole(role) {
+      if (role === 'teacher') {
+        tabTeacher.classList.add('active');
+        tabTeacher.setAttribute('aria-selected', 'true');
+        tabStudent.classList.remove('active');
+        tabStudent.setAttribute('aria-selected', 'false');
+
+        roleInput.value = 'teacher';
+        inputEmail.placeholder = 'e.g. teacher@college.edu';
+        panelRoleBadge.textContent = 'Faculty Portal';
+        panelHeadline.textContent = 'Manage batch attendance & insights.';
+        panelDescription.textContent = 'Authenticate to open live camera feeds, manage student rosters, and review AI facial recognition logs.';
+        submitBtn.querySelector('span').textContent = 'Sign In to Faculty Portal';
+      } else {
+        tabStudent.classList.add('active');
+        tabStudent.setAttribute('aria-selected', 'true');
+        tabTeacher.classList.remove('active');
+        tabTeacher.setAttribute('aria-selected', 'false');
+
+        roleInput.value = 'student';
+        inputEmail.placeholder = 'e.g. student@college.edu';
+        panelRoleBadge.textContent = 'Student Portal';
+        panelHeadline.textContent = 'Fast, contactless campus sign-in.';
+        panelDescription.textContent = 'Log in to verify your attendance logs, trigger AI facial recognition checkpoints, and sync records with your department.';
+        submitBtn.querySelector('span').textContent = 'Sign In to Student Portal';
+      }
+    }
+
+    tabStudent.addEventListener('click', () => setRole('student'));
+    tabTeacher.addEventListener('click', () => setRole('teacher'));
+
+    // Check URL query parameters on load
+    const urlParams = new URLSearchParams(window.location.search);
+    const initialRole = urlParams.get('role') || {{ role | tojson }};
+    if (initialRole === 'teacher') {
+      setRole('teacher');
+    } else {
+      setRole('student');
+    }
+  </script>
+</body>
+</html>

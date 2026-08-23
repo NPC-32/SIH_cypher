@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Phone Camera · {{ view | title }}</title>
+  <link rel="stylesheet" href="/static/style.css?v=wifi-camera-1">
+</head>
+<body class="phone-camera-page">
+  <main class="phone-camera-shell">
+    <header class="phone-camera-header">
+      <span class="scanner-brand-badge">Temporary Camera Link</span>
+      <h1>{{ view | title }} View</h1>
+      <p>{{ room_id | replace('-', ' ') | title }}</p>
+    </header>
+
+    <section class="phone-preview-stage">
+      <video id="phonePreview" autoplay muted playsinline></video>
+      <div class="phone-preview-placeholder" id="phonePlaceholder">
+        <strong>Camera permission required</strong>
+        <span>Nothing starts until you press Start Broadcast and approve access.</span>
+      </div>
+      <span class="phone-live-indicator offline" id="phoneStatus">Offline</span>
+    </section>
+
+    <section class="phone-camera-controls">
+      <label for="phoneCameraFacing">Camera</label>
+      <select id="phoneCameraFacing">
+        <option value="environment" selected>Rear camera</option>
+        <option value="user">Front camera</option>
+      </select>
+      <button type="button" class="phone-start-btn" id="phoneStartBtn">Start Broadcast</button>
+      <button type="button" class="phone-stop-btn" id="phoneStopBtn" disabled>Stop Broadcast</button>
+    </section>
+
+    <section class="phone-security-note" id="secureContextNotice" hidden>
+      <strong>HTTPS is required</strong>
+      <span>Open the secure hotspot URL supplied by the administrator. Mobile browsers block camera access on ordinary HTTP addresses.</span>
+    </section>
+
+    <section class="phone-security-note">
+      <strong>Your permission controls this camera</strong>
+      <span>The stream is assigned only to {{ room_id }} / {{ view }}. Close this page or press Stop Broadcast to end access immediately.</span>
+    </section>
+  </main>
+
+  <script>
+    const inviteToken = {{ token | tojson }};
+    let localStream = null;
+    let peer = null;
+    let socket = null;
+    let remoteDescriptionReady = false;
+    const pendingCandidates = [];
+
+    const preview = document.getElementById("phonePreview");
+    const placeholder = document.getElementById("phonePlaceholder");
+    const status = document.getElementById("phoneStatus");
+    const startButton = document.getElementById("phoneStartBtn");
+    const stopButton = document.getElementById("phoneStopBtn");
+    const facingSelect = document.getElementById("phoneCameraFacing");
+
+    function setStatus(state, text) {
+      status.className = `phone-live-indicator ${state}`;
+      status.textContent = text;
+    }
+
+    function websocketUrl() {
+      const protocol = location.protocol === "https:" ? "wss:" : "ws:";
+      return `${protocol}//${location.host}/camera/ws/${inviteToken}`;
+    }
+
+    async function openSignalingSocket() {
+      return new Promise((resolve, reject) => {
+        socket = new WebSocket(websocketUrl());
+        socket.addEventListener("open", resolve, {once: true});
+        socket.addEventListener("error", () => reject(new Error("Signaling connection failed")), {once: true});
+        socket.addEventListener("message", event => {
+          const message = JSON.parse(event.data);
+          handleSignal(message).catch(() => setStatus("error", "Connection error"));
+        });
+        socket.addEventListener("close", () => {
+          if (localStream) setStatus("waiting", "Admin disconnected");
+        });
+      });
+    }
+
+    function createPeer() {
+      peer = new RTCPeerConnection({iceServers: []});
+      localStream.getTracks().forEach(track => peer.addTrack(track, localStream));
+      peer.addEventListener("icecandidate", event => {
+        if (event.candidate && socket?.readyState === WebSocket.OPEN) {
+          socket.send(JSON.stringify({type: "ice-candidate", candidate: event.candidate}));
+        }
+      });
+      peer.addEventListener("connectionstatechange", () => {
+        if (peer.connectionState === "connected") setStatus("live", "Live to admin");
+        else if (["failed", "disconnected"].includes(peer.connectionState)) setStatus("error", "Stream interrupted");
+      });
+    }
+
+    async function handleSignal(message) {
+      if (message.type === "answer" && peer) {
+        await peer.setRemoteDescription(message.description);
+        remoteDescriptionReady = true;
+        while (pendingCandidates.length) await peer.addIceCandidate(pendingCandidates.shift());
+      } else if (message.type === "ice-candidate" && peer) {
+        if (remoteDescriptionReady) await peer.addIceCandidate(message.candidate);
+        else pendingCandidates.push(message.candidate);
+      } else if (message.type === "peer-status" && message.role === "viewer") {
+        setStatus(message.connected ? "waiting" : "waiting", message.connected ? "Admin connecting" : "Waiting for admin");
+      } else if (message.type === "hangup") {
+        setStatus("waiting", "Admin stopped view");
+      }
+    }
+
+    async function startBroadcast() {
+      if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+        document.getElementById("secureContextNotice").hidden = false;
+        setStatus("error", "HTTPS required");
+        return;
+      }
+
+      startButton.disabled = true;
+      setStatus("waiting", "Requesting permission");
+      try {
+        localStream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: {ideal: facingSelect.value},
+            width: {ideal: 1280},
+            height: {ideal: 720},
+            frameRate: {ideal: 15, max: 24}
+          },
+          audio: false
+        });
+        preview.srcObject = localStream;
+        await preview.play();
+        placeholder.hidden = true;
+        facingSelect.disabled = true;
+        stopButton.disabled = false;
+        setStatus("waiting", "Connecting to admin");
+
+        await openSignalingSocket();
+        createPeer();
+        const offer = await peer.createOffer();
+        await peer.setLocalDescription(offer);
+        socket.send(JSON.stringify({type: "offer", description: peer.localDescription}));
+      } catch (error) {
+        stopBroadcast(false);
+        placeholder.querySelector("strong").textContent = "Camera could not start";
+        placeholder.querySelector("span").textContent = "Allow camera permission and confirm the secure link is still active.";
+        setStatus("error", "Permission or connection failed");
+      }
+    }
+
+    function stopBroadcast(sendHangup = true) {
+      if (sendHangup && socket?.readyState === WebSocket.OPEN) {
+        socket.send(JSON.stringify({type: "hangup"}));
+      }
+      peer?.close();
+      socket?.close();
+      localStream?.getTracks().forEach(track => track.stop());
+      peer = null;
+      socket = null;
+      localStream = null;
+      remoteDescriptionReady = false;
+      pendingCandidates.length = 0;
+      preview.srcObject = null;
+      placeholder.hidden = false;
+      startButton.disabled = false;
+      stopButton.disabled = true;
+      facingSelect.disabled = false;
+      setStatus("offline", "Offline");
+    }
+
+    startButton.addEventListener("click", startBroadcast);
+    stopButton.addEventListener("click", () => stopBroadcast());
+    window.addEventListener("pagehide", () => stopBroadcast());
+    if (!window.isSecureContext) document.getElementById("secureContextNotice").hidden = false;
+  </script>
+</body>
+</html>

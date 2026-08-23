@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{ class_title }} - Attendance Logs</title>
+    <link rel="stylesheet" href="/static/style.css">
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+</head>
+<body class="dashboard-body attendance-records-page">
+
+    <header class="top-nav attendance-log-header">
+        <div class="nav-left">
+            <a href="/teacher/dashboard" class="back-link">← Back to Dashboard</a>
+            <h2>{{ class_title }}</h2>
+        </div>
+    </header>
+
+    <main class="dashboard-content attendance-records-content">
+        <!-- Date Selector & Stats Bar -->
+        <div class="controls-card">
+            <div class="date-picker-group">
+                <label for="attendance-date">Select Date:</label>
+                <input type="date" id="attendance-date" value="{{ current_date }}" onchange="fetchAttendance()">
+            </div>
+            
+            <div class="summary-stats">
+                <div class="stat-badge present-stat">Present: <span id="count-present">0</span></div>
+                <div class="stat-badge absent-stat">Absent: <span id="count-absent">0</span></div>
+                <div class="stat-badge defaulter-stat">Defaulters: <span id="count-defaulter">0</span></div>
+            </div>
+        </div>
+
+        <!-- Student Attendance Table -->
+        <div class="table-container">
+            <table class="attendance-table">
+                <thead>
+                    <tr>
+                        <th>Roll / ID</th>
+                        <th>Student Name</th>
+                        <th>Status</th>
+                        <th>Check-in Time</th>
+                        <th>Remarks / Defaulter Note</th>
+                    </tr>
+                </thead>
+                <tbody id="student-list">
+                    <tr class="loading-row">
+                        <td colspan="5">Loading attendance records…</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </main>
+
+    <script>
+        const year = "{{ year }}";
+        const dept = "{{ dept }}";
+        const batch = "{{ batch }}";
+
+        async function fetchAttendance() {
+            const selectedDate = document.getElementById("attendance-date").value;
+            const tbody = document.getElementById("student-list");
+            showTableMessage("Loading attendance records…", "loading-row");
+
+            let present = 0, absent = 0, defaulters = 0;
+
+            try {
+                const res = await fetch(`/teacher/api/get-attendance?year=${encodeURIComponent(year)}&dept=${encodeURIComponent(dept)}&batch=${encodeURIComponent(batch)}&date=${selectedDate}`);
+                if (res.status === 401) {
+                    window.location.href = "/login?role=teacher";
+                    return;
+                }
+                if (!res.ok) throw new Error("Attendance records could not be loaded.");
+
+                const data = await res.json();
+                const students = Array.isArray(data.students) ? data.students : [];
+                tbody.replaceChildren();
+
+                if (!students.length) {
+                    showTableMessage("No attendance record is available for this class and date.", "empty-record-row");
+                }
+
+                students.forEach(student => {
+                    const statusValue = ["present", "absent", "defaulter"].includes(student.status)
+                        ? student.status
+                        : "absent";
+
+                    if (statusValue === "present") present++;
+                    else if (statusValue === "absent") absent++;
+                    else defaulters++;
+
+                    const row = document.createElement("tr");
+                    appendTextCell(row, "Roll / ID", student.id || "—", "student-id-cell");
+                    appendTextCell(row, "Student Name", student.name || "Unnamed student");
+
+                    const statusCell = document.createElement("td");
+                    statusCell.dataset.label = "Status";
+                    const statusBadge = document.createElement("span");
+                    statusBadge.className = `status-pill badge-${statusValue}`;
+                    statusBadge.textContent = statusValue.toUpperCase();
+                    statusCell.appendChild(statusBadge);
+                    row.appendChild(statusCell);
+
+                    appendTextCell(row, "Check-in Time", student.check_in || "—");
+                    appendTextCell(row, "Remarks", student.reason || "—", "remark-cell");
+                    tbody.appendChild(row);
+                });
+            } catch (error) {
+                showTableMessage(error.message, "error-record-row");
+            }
+
+            document.getElementById("count-present").innerText = present;
+            document.getElementById("count-absent").innerText = absent;
+            document.getElementById("count-defaulter").innerText = defaulters;
+        }
+
+        function appendTextCell(row, label, value, className = "") {
+            const cell = document.createElement("td");
+            cell.dataset.label = label;
+            if (className) cell.className = className;
+            cell.textContent = value;
+            row.appendChild(cell);
+        }
+
+        function showTableMessage(message, className) {
+            const tbody = document.getElementById("student-list");
+            const row = document.createElement("tr");
+            row.className = className;
+            const cell = document.createElement("td");
+            cell.colSpan = 5;
+            cell.className = "table-message";
+            cell.textContent = message;
+            row.appendChild(cell);
+            tbody.replaceChildren(row);
+        }
+
+        // Fetch attendance on initial page load
+        fetchAttendance();
+    </script>
+</body>
+</html>

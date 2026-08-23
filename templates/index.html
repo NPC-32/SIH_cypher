@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Smart Attendance System — AI Face Recognition Portal</title>
+  <meta name="description" content="Campus attendance powered by face recognition. Students and teachers sign in to mark and manage attendance in seconds." />
+  
+  <!-- Typography -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  
+  <!-- Global Cached Stylesheet -->
+  <link rel="stylesheet" href="{{ url_for('static', path='style.css') }}" />
+</head>
+<body>
+  <div class="page">
+    <img class="bg-photo" src="{{ url_for('static', path='campus.png') }}" alt="Campus administrative block at sunset" />
+    <div class="bg-scrim"></div>
+
+    <header class="topbar">
+      <div class="brand">
+        <p class="brand-name">Smart<br />Attendance</p>
+        <p class="brand-sub">System</p>
+      </div>
+
+      <nav class="nav">
+        <a class="login-btn" href="/login?role=student">Login</a>
+        <a class="support-link" href="#officials">Support</a>
+        <a class="help-link" href="#officials">Help</a>
+      </nav>
+    </header>
+
+    <main class="hero">
+      <h1>Attendance,<br />recognised<br />in a blink.</h1>
+    </main>
+
+    <footer class="officials" id="officials">
+      <p class="officials-label">Officials</p>
+      <ul class="officials-list">
+        <li>
+          <span class="official-name">Dr. A. Verma</span> <span class="official-role">Registrar</span><br />
+          <a href="mailto:registrar@campus.edu">registrar@campus.edu</a> ·
+          <a href="tel:+919810011223">+91 98100 11223</a>
+        </li>
+        <li>
+          <span class="official-name">Ms. P. Nair</span> <span class="official-role">Attendance Cell</span><br />
+          <a href="mailto:attendance@campus.edu">attendance@campus.edu</a> ·
+          <a href="tel:+919810044556">+91 98100 44556</a>
+        </li>
+        <li>
+          <span class="official-name">Mr. S. Khan</span> <span class="official-role">IT Support</span><br />
+          <a href="mailto:support@campus.edu">support@campus.edu</a> ·
+          <a href="tel:+919810077889">+91 98100 77889</a>
+        </li>
+      </ul>
+    </footer>
+  </div>
+  <script>
+    // Private convenience shortcut only. Admin credentials remain mandatory.
+    document.addEventListener('keydown', event => {
+      if (event.ctrlKey && event.shiftKey && event.key.toLowerCase() === 'a') {
+        event.preventDefault();
+        window.location.assign('/admin/login');
+      }
+    });
+  </script>
+</body>
+</html>

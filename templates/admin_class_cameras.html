@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Class Cameras — Smart Attendance</title>
+  <link rel="stylesheet" href="/static/style.css?v=class-cameras-3">
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+</head>
+<body class="admin-scanner-page">
+  <header class="scanner-topbar">
+    <div class="scanner-brand">
+      <span class="scanner-brand-badge">Admin Only</span>
+      <div>
+        <h1>First-Year Class Cameras</h1>
+        <p>Choose a secured room endpoint to view its front and back cameras.</p>
+      </div>
+    </div>
+    <nav class="scanner-nav-actions" aria-label="Admin navigation">
+      <a href="/admin/door-scanner" class="scanner-secondary-link">Door Scanner</a>
+      <a href="/admin/face-enrollment" class="scanner-secondary-link">Enroll Face</a>
+      <a href="/logout" class="scanner-secondary-link">Logout</a>
+    </nav>
+  </header>
+
+  <main class="class-camera-directory">
+    <section class="class-camera-intro">
+      <div>
+        <p class="scanner-kicker">Camera endpoints</p>
+        <h2>First Year · 8 monitored rooms</h2>
+        <p>Teacher accounts can view attendance records only. Live classroom footage is restricted to an authenticated administrator.</p>
+      </div>
+      <span class="camera-access-pill">2 views per room</span>
+    </section>
+
+    <section class="class-camera-card-grid" aria-label="Classroom camera endpoints">
+      {% for room in rooms %}
+      <a href="{{ room.page_url }}" class="class-camera-card">
+        <div class="class-camera-card-topline">
+          <span class="class-camera-room">{{ room.room }}</span>
+          <span class="class-camera-status">Endpoint ready</span>
+        </div>
+        <h3>{{ room.dept }} · {{ room.batch }}</h3>
+        <p>{{ room.year }}</p>
+        <div class="class-camera-view-labels">
+          <span>Front View</span>
+          <span>Back View</span>
+        </div>
+        <strong>Open secured footage →</strong>
+      </a>
+      {% endfor %}
+    </section>
+  </main>
+</body>
+</html>

@@ -1,0 +1,547 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{{ room.room }} · {{ room.label }} Cameras</title>
+  <link rel="stylesheet" href="/static/style.css?v=classroom-matrix-1">
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+</head>
+<body class="admin-scanner-page">
+  <header class="scanner-topbar">
+    <div class="scanner-brand">
+      <span class="scanner-brand-badge">Admin Only</span>
+      <div>
+        <h1>{{ room.room }} · {{ room.dept }} {{ room.batch }}</h1>
+        <p>{{ room.year }} classroom · Wi-Fi WebRTC monitor</p>
+      </div>
+    </div>
+    <nav class="scanner-nav-actions" aria-label="Admin camera navigation">
+      <a href="/admin/class-cameras" class="scanner-secondary-link">All Rooms</a>
+      <a href="/admin/door-scanner" class="scanner-secondary-link">Door Scanner</a>
+      <a href="/logout" class="scanner-secondary-link">Logout</a>
+    </nav>
+  </header>
+
+  <main class="class-camera-room-page">
+    <section class="class-camera-room-toolbar wifi-camera-toolbar">
+      <div>
+        <p class="scanner-kicker">Phone hotspot protocol</p>
+        <h2>Connect two phones over Wi-Fi</h2>
+        <p>Generate one temporary link for the front phone and one for the back phone. Each phone must approve its own camera permission.</p>
+      </div>
+      <div class="wifi-address-panel">
+        <label for="phoneBaseUrl">Secure address phones can reach</label>
+        <input id="phoneBaseUrl" type="url" value="{{ camera_public_base_url }}" placeholder="https://192.168.137.1:8000">
+        <span id="addressWarning">Use the laptop hotspot IP and HTTPS—not 127.0.0.1.</span>
+      </div>
+      <div class="room-toolbar-actions">
+        <button type="button" class="scanner-primary-btn" id="createBothBtn">Create Both Phone Links</button>
+        <button type="button" class="scanner-secondary-btn" id="stopAllBtn" disabled>Stop All</button>
+      </div>
+    </section>
+
+    <section class="room-camera-grid">
+      {% for view in ["front", "back"] %}
+      <article class="room-camera-card" data-view="{{ view }}">
+        <div class="room-camera-heading">
+          <div>
+            <span class="room-view-label">Phone {{ "01" if view == "front" else "02" }}</span>
+            <h3>{{ view | title }} View</h3>
+          </div>
+          <span class="room-view-status offline" id="{{ view }}Status">No link</span>
+        </div>
+        <div class="room-video-stage">
+          <video id="{{ view }}Video" autoplay muted playsinline aria-label="{{ view | title }} classroom phone camera"></video>
+          <canvas class="matrix-overlay" id="{{ view }}MatrixCanvas" aria-hidden="true"></canvas>
+          <div class="room-video-placeholder" id="{{ view }}Placeholder">
+            <strong>{{ view | title }} phone disconnected</strong>
+            <span>Generate a link, open it on the assigned phone, and press Start Broadcast.</span>
+          </div>
+        </div>
+        <div class="phone-link-controls">
+          <label for="{{ view }}JoinUrl">Temporary phone link</label>
+          <input id="{{ view }}JoinUrl" type="text" readonly placeholder="Generate a link for this view">
+          <div class="phone-link-buttons">
+            <button type="button" class="scanner-primary-btn" data-generate="{{ view }}">Generate Link</button>
+            <button type="button" class="scanner-secondary-btn" data-copy="{{ view }}" disabled>Copy</button>
+            <button type="button" class="scanner-secondary-btn" data-stop="{{ view }}" disabled>Disconnect</button>
+          </div>
+          <p class="phone-link-expiry" id="{{ view }}Expiry">Links expire after 30 minutes.</p>
+        </div>
+        <div class="matrix-view-controls">
+          <label for="{{ view }}InDirection">IN movement for this camera</label>
+          <select id="{{ view }}InDirection">
+            <option value="bottom_to_top" {% if view == "front" %}selected{% endif %}>Bottom → Top</option>
+            <option value="top_to_bottom" {% if view == "back" %}selected{% endif %}>Top → Bottom</option>
+            <option value="left_to_right">Left → Right</option>
+            <option value="right_to_left">Right → Left</option>
+          </select>
+          <span class="matrix-view-state" id="{{ view }}MatrixState">Matrix idle</span>
+        </div>
+      </article>
+      {% endfor %}
+    </section>
+
+    <section class="matrix-console" aria-labelledby="matrixConsoleTitle">
+      <div class="matrix-console-heading">
+        <div>
+          <p class="scanner-kicker">4 × 6 movement matrix</p>
+          <h2 id="matrixConsoleTitle">Consent-aware classroom tracking</h2>
+          <p>GPU InsightFace samples both live views. A movement is saved only after the same enrolled student stabilizes on opposite sides of the center gate.</p>
+        </div>
+        <div class="matrix-console-actions">
+          <button type="button" class="scanner-primary-btn" id="matrixToggleBtn">Start Matrix Tracking</button>
+          <button type="button" class="scanner-secondary-btn" id="matrixResetBtn">Reset Live Tracks</button>
+        </div>
+      </div>
+      <div class="matrix-stat-grid">
+        <article><span>Remembered identities</span><strong id="matrixRecognized">0</strong></article>
+        <article><span>Unknown faces</span><strong id="matrixUnknown">0</strong></article>
+        <article><span>Inside room</span><strong id="matrixInside">0</strong></article>
+        <article><span>Last movement</span><strong id="matrixLastEvent">—</strong></article>
+      </div>
+      <div class="matrix-event-list" id="matrixEventList">
+        <p>No IN/OUT movement has been confirmed in this session.</p>
+      </div>
+      <p class="matrix-boundary-note">Continuous classroom sampling does not claim liveness. Entrance liveness remains handled by the door scanner. Raw classroom frames are analyzed in memory and are not stored.</p>
+    </section>
+
+    <section class="class-camera-privacy-note">
+      <strong>Local prototype boundary</strong>
+      <span>WebRTC sends encrypted media directly between the phone and this admin page. FastAPI relays signaling and accepts temporary sampled frames only while the administrator enables matrix tracking.</span>
+    </section>
+  </main>
+
+  <script>
+    const room = {{ room | tojson }};
+    const matrixScanToken = {{ scan_token | tojson }};
+    const viewerState = {
+      front: {token: null, socket: null, peer: null, candidates: [], signalChain: Promise.resolve()},
+      back: {token: null, socket: null, peer: null, candidates: [], signalChain: Promise.resolve()}
+    };
+    const matrixState = {
+      enabled: false,
+      timer: null,
+      sampling: {front: false, back: false},
+      payloads: {front: null, back: null},
+      events: []
+    };
+
+    function elements(view) {
+      return {
+        video: document.getElementById(`${view}Video`),
+        placeholder: document.getElementById(`${view}Placeholder`),
+        status: document.getElementById(`${view}Status`),
+        link: document.getElementById(`${view}JoinUrl`),
+        copy: document.querySelector(`[data-copy="${view}"]`),
+        stop: document.querySelector(`[data-stop="${view}"]`),
+        expiry: document.getElementById(`${view}Expiry`),
+        matrixCanvas: document.getElementById(`${view}MatrixCanvas`),
+        matrixState: document.getElementById(`${view}MatrixState`),
+        inDirection: document.getElementById(`${view}InDirection`)
+      };
+    }
+
+    function setStatus(view, state, text) {
+      const status = elements(view).status;
+      status.className = `room-view-status ${state}`;
+      status.textContent = text;
+    }
+
+    function websocketUrl(path) {
+      const protocol = location.protocol === "https:" ? "wss:" : "ws:";
+      return `${protocol}//${location.host}${path}`;
+    }
+
+    function updateAddressWarning() {
+      const value = document.getElementById("phoneBaseUrl").value.trim();
+      const safe = value.startsWith("https://") || /^http:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/.test(value);
+      const unreachable = /\/\/(localhost|127\.0\.0\.1)(:|\/|$)/.test(value);
+      const warning = document.getElementById("addressWarning");
+      warning.className = safe && !unreachable ? "address-ok" : "address-warning";
+      warning.textContent = unreachable
+        ? "127.0.0.1 works only on this laptop. Enter the laptop hotspot IP."
+        : safe
+          ? "Secure phone address ready."
+          : "Mobile camera permission requires HTTPS.";
+    }
+
+    async function createInvite(view) {
+      await stopView(view, false);
+      const baseUrl = document.getElementById("phoneBaseUrl").value.trim();
+      const query = baseUrl ? `?public_base_url=${encodeURIComponent(baseUrl)}` : "";
+      setStatus(view, "connecting", "Creating link");
+      const response = await fetch(`/admin/api/class-cameras/${room.id}/invite/${view}${query}`, {
+        method: "POST",
+        headers: {"Accept": "application/json"}
+      });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.detail || "Phone link could not be created");
+
+      const state = viewerState[view];
+      const viewElements = elements(view);
+      state.token = payload.token;
+      viewElements.link.value = payload.join_url;
+      viewElements.copy.disabled = false;
+      viewElements.stop.disabled = false;
+      viewElements.expiry.textContent = `Expires ${new Date(payload.expires_at).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"})}`;
+      document.getElementById("stopAllBtn").disabled = false;
+      connectViewer(view, payload.viewer_websocket_path);
+      return payload;
+    }
+
+    function connectViewer(view, websocketPath) {
+      const state = viewerState[view];
+      state.socket = new WebSocket(websocketUrl(websocketPath));
+      state.socket.addEventListener("open", () => setStatus(view, "connecting", "Waiting for phone"));
+      state.socket.addEventListener("message", event => {
+        const message = JSON.parse(event.data);
+        state.signalChain = state.signalChain
+          .then(() => handleSignal(view, message))
+          .catch(() => setStatus(view, "error", "Signaling error"));
+      });
+      state.socket.addEventListener("close", () => {
+        if (state.token) setStatus(view, "offline", "Link closed");
+      });
+      state.socket.addEventListener("error", () => setStatus(view, "error", "Connection error"));
+    }
+
+    function createViewerPeer(view) {
+      const state = viewerState[view];
+      state.peer?.close();
+      state.peer = new RTCPeerConnection({iceServers: []});
+      state.candidates = [];
+      state.peer.addEventListener("track", event => {
+        const viewElements = elements(view);
+        viewElements.video.srcObject = event.streams[0];
+        viewElements.placeholder.hidden = true;
+        setStatus(view, "live", "Live");
+      });
+      state.peer.addEventListener("icecandidate", event => {
+        if (event.candidate && state.socket?.readyState === WebSocket.OPEN) {
+          state.socket.send(JSON.stringify({type: "ice-candidate", candidate: event.candidate}));
+        }
+      });
+      state.peer.addEventListener("connectionstatechange", () => {
+        if (state.peer.connectionState === "connected") setStatus(view, "live", "Live");
+        else if (["failed", "disconnected"].includes(state.peer.connectionState)) setStatus(view, "error", "Stream interrupted");
+      });
+      return state.peer;
+    }
+
+    async function handleSignal(view, message) {
+      const state = viewerState[view];
+      if (message.type === "offer") {
+        const peer = createViewerPeer(view);
+        await peer.setRemoteDescription(message.description);
+        while (state.candidates.length) await peer.addIceCandidate(state.candidates.shift());
+        const answer = await peer.createAnswer();
+        await peer.setLocalDescription(answer);
+        state.socket.send(JSON.stringify({type: "answer", description: peer.localDescription}));
+        setStatus(view, "connecting", "Phone connected");
+      } else if (message.type === "ice-candidate") {
+        if (state.peer?.remoteDescription) await state.peer.addIceCandidate(message.candidate);
+        else state.candidates.push(message.candidate);
+      } else if (message.type === "peer-status" && message.role === "publisher") {
+        setStatus(view, message.connected ? "connecting" : "offline", message.connected ? "Phone joined" : "Phone disconnected");
+      } else if (message.type === "hangup") {
+        resetVideo(view);
+        setStatus(view, "connecting", "Waiting for phone");
+      }
+    }
+
+    function resetVideo(view) {
+      const state = viewerState[view];
+      const viewElements = elements(view);
+      state.peer?.close();
+      state.peer = null;
+      state.candidates = [];
+      viewElements.video.srcObject = null;
+      viewElements.placeholder.hidden = false;
+    }
+
+    async function stopView(view, revoke = true) {
+      const state = viewerState[view];
+      if (state.socket?.readyState === WebSocket.OPEN) {
+        state.socket.send(JSON.stringify({type: "hangup"}));
+      }
+      state.socket?.close();
+      resetVideo(view);
+      const token = state.token;
+      state.socket = null;
+      state.token = null;
+      const viewElements = elements(view);
+      viewElements.stop.disabled = true;
+      if (revoke && token) {
+        await fetch(`/admin/api/class-cameras/invites/${encodeURIComponent(token)}`, {method: "DELETE"});
+        viewElements.link.value = "";
+        viewElements.copy.disabled = true;
+        viewElements.expiry.textContent = "Link revoked.";
+        setStatus(view, "offline", "No link");
+      }
+      document.getElementById("stopAllBtn").disabled = !viewerState.front.token && !viewerState.back.token;
+    }
+
+    async function copyLink(view) {
+      const input = elements(view).link;
+      try {
+        await navigator.clipboard.writeText(input.value);
+      } catch {
+        input.select();
+        document.execCommand("copy");
+      }
+      elements(view).copy.textContent = "Copied";
+      setTimeout(() => { elements(view).copy.textContent = "Copy"; }, 1200);
+    }
+
+    function matrixLayout(view) {
+      const viewElements = elements(view);
+      const stage = viewElements.video.parentElement;
+      const canvas = viewElements.matrixCanvas;
+      const width = Math.max(Math.round(stage.clientWidth), 1);
+      const height = Math.max(Math.round(stage.clientHeight), 1);
+      if (canvas.width !== width || canvas.height !== height) {
+        canvas.width = width;
+        canvas.height = height;
+      }
+      const sourceWidth = viewElements.video.videoWidth || 16;
+      const sourceHeight = viewElements.video.videoHeight || 9;
+      const scale = Math.min(width / sourceWidth, height / sourceHeight);
+      const drawWidth = sourceWidth * scale;
+      const drawHeight = sourceHeight * scale;
+      return {canvas, x: (width - drawWidth) / 2, y: (height - drawHeight) / 2, width: drawWidth, height: drawHeight};
+    }
+
+    function drawMatrix(view, payload = null) {
+      const layout = matrixLayout(view);
+      const context = layout.canvas.getContext("2d");
+      context.clearRect(0, 0, layout.canvas.width, layout.canvas.height);
+      if (!matrixState.enabled) return;
+
+      const rows = payload?.matrix?.rows || 4;
+      const columns = payload?.matrix?.columns || 6;
+      context.save();
+      context.strokeStyle = "rgba(94, 234, 212, 0.48)";
+      context.fillStyle = "rgba(2, 6, 23, 0.18)";
+      context.lineWidth = 1;
+      context.fillRect(layout.x, layout.y, layout.width, layout.height);
+      for (let column = 0; column <= columns; column += 1) {
+        const x = layout.x + layout.width * column / columns;
+        context.beginPath(); context.moveTo(x, layout.y); context.lineTo(x, layout.y + layout.height); context.stroke();
+      }
+      for (let row = 0; row <= rows; row += 1) {
+        const y = layout.y + layout.height * row / rows;
+        context.beginPath(); context.moveTo(layout.x, y); context.lineTo(layout.x + layout.width, y); context.stroke();
+      }
+
+      const direction = elements(view).inDirection.value;
+      context.strokeStyle = "rgba(251, 191, 36, 0.9)";
+      context.lineWidth = 3;
+      context.setLineDash([10, 7]);
+      context.beginPath();
+      if (["bottom_to_top", "top_to_bottom"].includes(direction)) {
+        context.moveTo(layout.x, layout.y + layout.height / 2);
+        context.lineTo(layout.x + layout.width, layout.y + layout.height / 2);
+      } else {
+        context.moveTo(layout.x + layout.width / 2, layout.y);
+        context.lineTo(layout.x + layout.width / 2, layout.y + layout.height);
+      }
+      context.stroke();
+      context.setLineDash([]);
+
+      const drawBox = (face, color, label) => {
+        const box = face.bbox;
+        const x = layout.x + box.x * layout.width;
+        const y = layout.y + box.y * layout.height;
+        const width = box.width * layout.width;
+        const height = box.height * layout.height;
+        context.strokeStyle = color;
+        context.lineWidth = 3;
+        context.strokeRect(x, y, width, height);
+        if (label) {
+          context.font = "700 12px Plus Jakarta Sans, sans-serif";
+          const labelWidth = context.measureText(label).width + 12;
+          context.fillStyle = color;
+          context.fillRect(x, Math.max(layout.y, y - 24), labelWidth, 22);
+          context.fillStyle = "#020617";
+          context.fillText(label, x + 6, Math.max(layout.y + 15, y - 8));
+        }
+      };
+      (payload?.unknown_faces || []).forEach(face => drawBox(face, "#f87171", "Unknown / no consent match"));
+      (payload?.detections || []).forEach(face => {
+        const movement = face.matrix?.movement ? ` · ${face.matrix.movement.toUpperCase()}` : "";
+        drawBox(face, "#5eead4", `${face.student_name} · ${face.matrix?.cell || ""}${movement}`);
+      });
+      context.restore();
+    }
+
+    function refreshMatrixSummary() {
+      const remembered = new Map();
+      let unknownCount = 0;
+      let insideCount = 0;
+      Object.values(matrixState.payloads).forEach(payload => {
+        (payload?.room_status?.tracks || []).forEach(track => {
+          const current = remembered.get(track.student_id);
+          if (!current || new Date(track.last_seen) > new Date(current.last_seen)) remembered.set(track.student_id, track);
+        });
+        unknownCount += payload?.unknown_count || 0;
+        insideCount = Math.max(insideCount, payload?.room_status?.inside_count || 0);
+      });
+      const hiddenCount = [...remembered.values()].filter(track => track.visibility === "temporarily_hidden").length;
+      document.getElementById("matrixRecognized").textContent = hiddenCount
+        ? `${remembered.size} (${hiddenCount} hidden)`
+        : remembered.size;
+      document.getElementById("matrixUnknown").textContent = unknownCount;
+      document.getElementById("matrixInside").textContent = insideCount;
+
+      const eventList = document.getElementById("matrixEventList");
+      if (!matrixState.events.length) {
+        eventList.innerHTML = "<p>No IN/OUT movement has been confirmed in this session.</p>";
+        document.getElementById("matrixLastEvent").textContent = "—";
+        return;
+      }
+      document.getElementById("matrixLastEvent").textContent = `${matrixState.events[0].student_name} ${matrixState.events[0].movement.toUpperCase()}`;
+      eventList.replaceChildren(...matrixState.events.slice(0, 8).map(event => {
+        const item = document.createElement("article");
+        const identity = document.createElement("strong");
+        identity.textContent = event.student_name;
+        const detail = document.createElement("span");
+        detail.textContent = `${event.movement.toUpperCase()} · ${event.view} view · ${event.cell} · ${event.time}`;
+        item.append(identity, detail);
+        return item;
+      }));
+    }
+
+    async function frameBlob(video) {
+      const maxWidth = 960;
+      const scale = Math.min(1, maxWidth / video.videoWidth);
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
+      canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
+      canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
+      return new Promise((resolve, reject) => canvas.toBlob(
+        blob => blob ? resolve(blob) : reject(new Error("Frame capture failed")),
+        "image/jpeg",
+        0.76
+      ));
+    }
+
+    async function sampleMatrixView(view) {
+      if (!matrixState.enabled || matrixState.sampling[view]) return;
+      const viewElements = elements(view);
+      if (!viewElements.video.srcObject || viewElements.video.readyState < 2 || !viewElements.video.videoWidth) {
+        viewElements.matrixState.textContent = "Waiting for live phone";
+        drawMatrix(view, matrixState.payloads[view]);
+        return;
+      }
+
+      matrixState.sampling[view] = true;
+      if (!matrixState.payloads[view]) viewElements.matrixState.textContent = "Starting GPU tracker…";
+      try {
+        const blob = await frameBlob(viewElements.video);
+        const formData = new FormData();
+        formData.append("frame", blob, `${room.id}-${view}.jpg`);
+        const direction = encodeURIComponent(viewElements.inDirection.value);
+        const response = await fetch(`/admin/api/class-cameras/${room.id}/matrix/analyze/${view}?in_direction=${direction}`, {
+          method: "POST",
+          headers: {"X-Scan-Token": matrixScanToken},
+          body: formData
+        });
+        const payload = await response.json();
+        if (!response.ok) throw new Error(payload.detail || payload.message || "Matrix analysis failed");
+        matrixState.payloads[view] = payload;
+        const rememberedInView = (payload.room_status?.tracks || []).filter(track => track.view === view).length;
+        const hiddenInView = (payload.room_status?.tracks || []).filter(track => track.view === view && track.visibility === "temporarily_hidden").length;
+        viewElements.matrixState.textContent = `${payload.recognized_count} visible · ${rememberedInView} remembered${hiddenInView ? ` · ${hiddenInView} hidden` : ""}`;
+        drawMatrix(view, payload);
+        payload.detections.filter(item => item.matrix?.movement).forEach(item => {
+          if (matrixState.events.some(event => event.id === item.event_id)) return;
+          matrixState.events.unshift({
+            id: item.event_id,
+            student_name: item.student_name,
+            movement: item.matrix.movement,
+            view,
+            cell: item.matrix.cell,
+            time: new Date().toLocaleTimeString([], {hour: "2-digit", minute: "2-digit", second: "2-digit"})
+          });
+        });
+        refreshMatrixSummary();
+      } catch (error) {
+        viewElements.matrixState.textContent = error.message;
+      } finally {
+        matrixState.sampling[view] = false;
+      }
+    }
+
+    function sampleAllMatrixViews() {
+      sampleMatrixView("front");
+      sampleMatrixView("back");
+    }
+
+    function setMatrixEnabled(enabled) {
+      matrixState.enabled = enabled;
+      const button = document.getElementById("matrixToggleBtn");
+      button.textContent = enabled ? "Stop Matrix Tracking" : "Start Matrix Tracking";
+      button.classList.toggle("matrix-stop-button", enabled);
+      ["front", "back"].forEach(view => {
+        elements(view).video.parentElement.classList.toggle("matrix-active", enabled);
+        elements(view).matrixState.textContent = enabled ? "Waiting for sample" : "Matrix idle";
+        drawMatrix(view, matrixState.payloads[view]);
+      });
+      clearInterval(matrixState.timer);
+      matrixState.timer = enabled ? setInterval(sampleAllMatrixViews, 3000) : null;
+      if (enabled) sampleAllMatrixViews();
+    }
+
+    async function resetMatrixTracks() {
+      const response = await fetch(`/admin/api/class-cameras/${room.id}/matrix/reset`, {method: "POST"});
+      if (!response.ok) throw new Error("Live matrix tracks could not be reset");
+      matrixState.payloads = {front: null, back: null};
+      matrixState.events = [];
+      ["front", "back"].forEach(view => drawMatrix(view));
+      refreshMatrixSummary();
+    }
+
+    document.querySelectorAll("[data-generate]").forEach(button => {
+      button.addEventListener("click", async () => {
+        button.disabled = true;
+        try { await createInvite(button.dataset.generate); }
+        catch (error) { setStatus(button.dataset.generate, "error", error.message); }
+        finally { button.disabled = false; }
+      });
+    });
+    document.querySelectorAll("[data-copy]").forEach(button => {
+      button.addEventListener("click", () => copyLink(button.dataset.copy));
+    });
+    document.querySelectorAll("[data-stop]").forEach(button => {
+      button.addEventListener("click", () => stopView(button.dataset.stop));
+    });
+    document.getElementById("createBothBtn").addEventListener("click", async event => {
+      event.currentTarget.disabled = true;
+      try { await Promise.all([createInvite("front"), createInvite("back")]); }
+      catch (error) { setStatus("front", "error", error.message); setStatus("back", "error", error.message); }
+      finally { event.currentTarget.disabled = false; }
+    });
+    document.getElementById("stopAllBtn").addEventListener("click", () => Promise.all([stopView("front"), stopView("back")]));
+    document.getElementById("phoneBaseUrl").addEventListener("input", updateAddressWarning);
+    document.getElementById("matrixToggleBtn").addEventListener("click", () => setMatrixEnabled(!matrixState.enabled));
+    document.getElementById("matrixResetBtn").addEventListener("click", async event => {
+      event.currentTarget.disabled = true;
+      try { await resetMatrixTracks(); }
+      catch (error) { document.getElementById("matrixLastEvent").textContent = error.message; }
+      finally { event.currentTarget.disabled = false; }
+    });
+    ["front", "back"].forEach(view => {
+      elements(view).inDirection.addEventListener("change", () => drawMatrix(view, matrixState.payloads[view]));
+    });
+    window.addEventListener("resize", () => ["front", "back"].forEach(view => drawMatrix(view, matrixState.payloads[view])));
+    window.addEventListener("pagehide", () => {
+      clearInterval(matrixState.timer);
+      Object.values(viewerState).forEach(state => { state.peer?.close(); state.socket?.close(); });
+    });
+    updateAddressWarning();
+    refreshMatrixSummary();
+  </script>
+</body>
+</html>

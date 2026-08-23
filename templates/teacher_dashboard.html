@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Teacher Dashboard - Smart Attendance</title>
+    <link rel="stylesheet" href="/static/style.css">
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+</head>
+<body class="dashboard-body">
+
+    <!-- Top Navigation Header -->
+    <header class="top-nav">
+        <div class="nav-left">
+            <div class="logo-badge">Faculty Portal</div>
+            <h2>Teachers Dashboard</h2>
+        </div>
+
+        <div class="teacher-profile-card">
+            <div class="avatar-circle">{{ teacher.name[0] }}</div>
+            <div class="profile-details">
+                <span class="teacher-name">{{ teacher.name }}</span>
+                <span class="teacher-meta">ID: <strong>{{ teacher.id }}</strong> | {{ teacher.email }} | {{ teacher.subject }}</span>
+            </div>
+            <a href="/logout" class="logout-btn">Logout</a>
+        </div>
+    </header>
+
+    <!-- Main Container -->
+    <main class="dashboard-content">
+        <div class="dashboard-panel">
+            
+            <!-- Tab Controls for Years -->
+            <div class="year-tabs-container">
+                <div class="year-tabs">
+                    <button class="tab-btn active" onclick="switchYear('1st-year', this)">1st Year</button>
+                    <button class="tab-btn" onclick="switchYear('2nd-year', this)">2nd Year</button>
+                    <button class="tab-btn" onclick="switchYear('3rd-year', this)">3rd Year</button>
+                    <button class="tab-btn" onclick="switchYear('4th-year', this)">4th Year</button>
+                </div>
+                <div class="year-label">Select department & batch to view attendance logs</div>
+            </div>
+
+            <!-- 1st Year Classes Section -->
+            <div id="1st-year" class="year-section active">
+                <h3 class="section-title">1st Year Classes & Batches</h3>
+                <div class="class-grid">
+                    <a href="/teacher/class-records?year=1st+Year&dept=AI-ML&batch=B-1" class="class-card">
+                        <div class="dept-tag">AI-ML</div>
+                        <h4>AI-ML (B-1)</h4>
+                        <p>Batch 01 • ROOM002</p>
+                        <span class="action-link">View Attendance / Logs →</span>
+                    </a>
+
+                    <a href="/teacher/class-records?year=1st+Year&dept=AI-DS&batch=B-1" class="class-card">
+                        <div class="dept-tag">AI-DS</div>
+                        <h4>AI-DS (B-1)</h4>
+                        <p>Batch 01 • ROOM001</p>
+                        <span class="action-link">View Attendance / Logs →</span>
+                    </a>
+
+                    <a href="/teacher/class-records?year=1st+Year&dept=IIOT&batch=B-1" class="class-card">
+                        <div class="dept-tag">IIOT</div>
+                        <h4>IIOT (B-1)</h4>
+                        <p>Batch 01 • ROOM005</p>
+                        <span class="action-link">View Attendance / Logs →</span>
+                    </a>
+
+                    <a href="/teacher/class-records?year=1st+Year&dept=AR&batch=B-1" class="class-card">
+                        <div class="dept-tag">AR</div>
+                        <h4>AR (B-1)</h4>
+                        <p>Batch 01 • ROOM007</p>
+                        <span class="action-link">View Attendance / Logs →</span>
+                    </a>
+
+                    <a href="/teacher/class-records?year=1st+Year&dept=AI-ML&batch=B-2" class="class-card">
+                        <div class="dept-tag">AI-ML</div>
+                        <h4>AI-ML (B-2)</h4>
+                        <p>Batch 02 • ROOM003</p>
+                        <span class="action-link">View Attendance / Logs →</span>
+                    </a>
+
+                    <a href="/teacher/class-records?year=1st+Year&dept=AI-DS&batch=B-2" class="class-card">
+                        <div class="dept-tag">AI-DS</div>
+                        <h4>AI-DS (B-2)</h4>
+                        <p>Batch 02 • ROOM004</p>
+                        <span class="action-link">View Attendance / Logs →</span>
+                    </a>
+
+                    <a href="/teacher/class-records?year=1st+Year&dept=IIOT&batch=B-2" class="class-card">
+                        <div class="dept-tag">IIOT</div>
+                        <h4>IIOT (B-2)</h4>
+                        <p>Batch 02 • ROOM006</p>
+                        <span class="action-link">View Attendance / Logs →</span>
+                    </a>
+
+                    <a href="/teacher/class-records?year=1st+Year&dept=AR&batch=B-2" class="class-card">
+                        <div class="dept-tag">AR</div>
+                        <h4>AR (B-2)</h4>
+                        <p>Batch 02 • ROOM008</p>
+                        <span class="action-link">View Attendance / Logs →</span>
+                    </a>
+                </div>
+            </div>
+
+            <!-- 2nd Year Classes Section -->
+            <div id="2nd-year" class="year-section">
+                <h3 class="section-title">2nd Year Classes & Batches</h3>
+                <div class="class-grid">
+                    <a href="/teacher/class-records?year=2nd+Year&dept=AI-ML&batch=B-1" class="class-card">
+                        <div class="dept-tag">AI-ML</div>
+                        <h4>AI-ML (B-1)</h4>
+                        <p>Batch 01 • Room 201</p>
+                        <span class="action-link">View Attendance / Logs →</span>
+                    </a>
+
+                    <a href="/teacher/class-records?year=2nd+Year&dept=AI-DS&batch=B-1" class="class-card">
+                        <div class="dept-tag">AI-DS</div>
+                        <h4>AI-DS (B-1)</h4>
+                        <p>Batch 01 • Room 202</p>
+                        <span class="action-link">View Attendance / Logs →</span>
+                    </a>
+
+                    <a href="/teacher/class-records?year=2nd+Year&dept=IIOT&batch=B-1" class="class-card">
+                        <div class="dept-tag">IIOT</div>
+                        <h4>IIOT (B-1)</h4>
+                        <p>Batch 01 • Room 203</p>
+                        <span class="action-link">View Attendance / Logs →</span>
+                    </a>
+
+                    <a href="/teacher/class-records?year=2nd+Year&dept=AR&batch=B-1" class="class-card">
+                        <div class="dept-tag">AR</div>
+                        <h4>AR (B-1)</h4>
+                        <p>Batch 01 • Room 204</p>
+                        <span class="action-link">View Attendance / Logs →</span>
+                    </a>
+                </div>
+            </div>
+
+            <!-- 3rd & 4th Year Placeholders -->
+            <div id="3rd-year" class="year-section">
+                <p class="empty-state">No batches currently scheduled for 3rd Year.</p>
+            </div>
+            <div id="4th-year" class="year-section">
+                <p class="empty-state">No batches currently scheduled for 4th Year.</p>
+            </div>
+
+        </div>
+    </main>
+
+    <script>
+        function switchYear(yearId, btn) {
+            // Hide all sections
+            document.querySelectorAll('.year-section').forEach(sec => sec.classList.remove('active'));
+            // Remove active from all tabs
+            document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+            
+            // Show targeted section
+            document.getElementById(yearId).classList.add('active');
+            btn.classList.add('active');
+        }
+    </script>
+</body>
+</html>
